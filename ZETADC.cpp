@@ -1,18 +1,14 @@
-﻿//#ifdef USE_PCH
+﻿#define _CRT_SECURE_NO_WARNINGS
 #include ".\dllLIB\pch.h"
-//#endif
 #include <Windows.h> // Необходимо для OutputDebugString
 #include <objidl.h>
 #include <oleidl.h>
 #include <ocidl.h>
 #include <atlbase.h>
 #include <atlcom.h>
-
 #include "ZETADC.h"
-
 #include "pugixml.hpp"
 #include "pugixml.cpp"
-
 #include <iostream>
 #include <fstream>
 #include <sstream>
@@ -22,12 +18,11 @@
 #include <locale>
 #include <cstdlib>
 #include <array>
-#include <string>
 #include <format>
 #include <atlstr.h>
 #pragma comment(lib, "setupapi.lib")
 #pragma comment(lib, "winusb.lib")
-//using namespace rapidxml;
+#pragma warning(disable : 4996)
 
 // GUID для USB устройств
 DEFINE_GUID(GUID_DEVINTERFACE_USB_DEVICE,
@@ -36,9 +31,9 @@ const int ENDPOINT_OUT = 0x1;
 const int ENDPOINT_IN = 0x81;
 const int ENDPOINT_ADC = 0x82;
 const int BUFFER_SIZE = 512;// Размер буфера
-const int ringSize = 2 * 3 * 2 * 5 * 2 * 7 * 3 * 11 * 13 * 2;
+const int ringSize = 2 * 3 * 2 * 5 * 2 * 7 * 3 * 11 * 13 * 2 * 2 * 2;
 const int RECEIVE_SIZE = BUFFER_SIZE * 64;
-const int XML_SIZE = 100000;
+const int XML_SIZE = 200000;
 
 struct ZetADC {
 	char AdcName[128];
@@ -84,7 +79,6 @@ struct ZetADC {
 };
 
 struct ZetData {
-//	libusb_device_handle* dev_handle = nullptr;
 	int running = 0;	// поток сбора данных в циклический буфер
 	unsigned char buffer[BUFFER_SIZE];
 	pugi::xml_document doc;
@@ -121,9 +115,9 @@ static int numberOfModules = -1;
 void threadFunction(int numModule);
 int packageStream(int numModule, int actLength, int* pointer);
 int calcChan16(unsigned char* packet, int sizePacket, int numModule);
-float parsePack16(unsigned char* pack, int index, ZetADC* zetmod);
+float parcePack16(unsigned char* pack, int index, ZetADC* zetmod);
 int calcChan24(unsigned char* packet, int sizePacket, int numModule);
-float parsePack24(unsigned char* pack, int index, ZetADC* zetmod);
+float parcePack24(unsigned char* pack, int index, ZetADC* zetmod);
 int putParam(ZetADC* zetmod, ZetData* zdata);
 //------------------------------------------------------------------------------------------
 int modules() {
@@ -150,7 +144,7 @@ int modules() {
 		return -2;
 	}
 
-	swprintf_s(debugMessage, L"Найдено устройство %zd\n", count);
+	swprintf(debugMessage, L"Найдено устройство %zd\n", count);
 	OutputDebugString(debugMessage);
 	std::cout << debugMessage << std::endl;
 
@@ -165,7 +159,7 @@ int modules() {
 				uint8_t bus = libusb_get_bus_number(dev);
 				uint8_t port = libusb_get_port_number(dev);
 //				wchar_t debugMessage[256];
-				swprintf_s(debugMessage, L"Устройство = %zd, VID = %x, PID = %x, Serial = %d, bus = %d, port = %d\n", i, desc.idVendor, desc.idProduct, desc.iSerialNumber, bus, port);
+				swprintf(debugMessage, L"Устройство = %zd, VID = %x, PID = %x, Serial = %d, bus = %d, port = %d\n", i, desc.idVendor, desc.idProduct, desc.iSerialNumber, bus, port);
 				OutputDebugString(debugMessage);
 				std::cout << debugMessage << std::endl;
 				zi[number].VID = desc.idVendor;
@@ -184,33 +178,33 @@ int modules() {
 				if ((err = libusb_kernel_driver_active(zi[number].handle, 0)) == 1) {
 					err = libusb_detach_kernel_driver(zi[number].handle, 0);
 					if (err < 0) {
-						swprintf_s(debugMessage, L"Detach error: %S\n", libusb_error_name(err));
+						swprintf(debugMessage, L"Detach error: %S\n", libusb_error_name(err));
 						OutputDebugString(debugMessage);
 						std::cout << debugMessage << std::endl;
 						libusb_close(zi[number].handle);
 						libusb_exit(nullptr);
 						return-3;
 					}
-					swprintf_s(debugMessage, L"libusb_detach_kernel_driver = %d\n", err);
+					swprintf(debugMessage, L"libusb_detach_kernel_driver = %d\n", err);
 					OutputDebugString(debugMessage);
 					std::cout << debugMessage << std::endl;
 				}
 				else {
-					swprintf_s(debugMessage, L"libusb_kernel_driver_active = %d\n", err);
+					swprintf(debugMessage, L"libusb_kernel_driver_active = %d\n", err);
 					OutputDebugString(debugMessage);
 					std::cout << debugMessage << std::endl;
 				}
 				// Захватываем интерфейс
 				err = libusb_claim_interface(zi[number].handle, 0);
 				if (err < 0) {
-					swprintf_s(debugMessage, L"Claim error: %S\n", libusb_error_name(err));
+					swprintf(debugMessage, L"Claim error: %S\n", libusb_error_name(err));
 					OutputDebugString(debugMessage);
 					std::cout << debugMessage << std::endl;
 					libusb_close(zi[number].handle);
 					libusb_exit(nullptr);
 					return-4;
 				}
-				swprintf_s(debugMessage, L"libusb_claim_interface = %S\n", libusb_error_name(err));
+				swprintf(debugMessage, L"libusb_claim_interface = %S\n", libusb_error_name(err));
 				OutputDebugString(debugMessage);
 				std::cout << debugMessage << std::endl;
 				number++;
@@ -247,15 +241,12 @@ int getParam(ZetADC* zetmod, ZetData* zdata)
 	int err = 0;
 
    // Загружаем XML в PugiXML
-//	static xml_document<> doc;
-//	doc.parse<0>(&content[0]);
-//	static unsigned char copyText[100000];
-	memcpy(zdata->copyText, zdata->fullText, sizeof(zdata->fullText)+1);
-//	zdata->doc.parse<0>((char*)copyText);
-	pugi::xml_parse_result result = zdata->doc.load_buffer(zdata->copyText, sizeof(zdata->copyText));// , pugi::parse_default | pugi::parse_trim_pcdata));
+	strncpy(zdata->copyText, zdata->fullText, sizeof(zdata->copyText) - 1);
+	zdata->copyText[sizeof(zdata->copyText) - 1] = '\0';
+	pugi::xml_parse_result result = zdata->doc.load_buffer(zdata->copyText, strlen(zdata->copyText), pugi::parse_default | pugi::parse_declaration);// , pugi::parse_default | pugi::parse_trim_pcdata));
 	if (!result) {
 		std::cerr << "Ошибка парсинга XML: " << result.description() << std::endl;
-		swprintf_s(debugMessage, L"Ошибка парсинга XML = %S\n", result.description());
+		swprintf(debugMessage, L"Ошибка парсинга XML = %S\n", result.description());
 		OutputDebugString(debugMessage);
 		return -1;
 	}
@@ -263,33 +254,34 @@ int getParam(ZetADC* zetmod, ZetData* zdata)
 	if (config == 0) return -2;
 	std::string version = config.attribute("version").as_string();
 	std::cout << "Config version = " << version << std::endl;
-	swprintf_s(debugMessage, L"Config version =  %S\n", version.c_str());
+	swprintf(debugMessage, L"Config version =  %S\n", version.c_str());
 	OutputDebugString(debugMessage);
 	pugi::xml_node deviceNode = config.child("Device");
 	std::string name = deviceNode.attribute("name").as_string();
 	std::string type = deviceNode.attribute("type").as_string();
 	std::string serial = deviceNode.attribute("serial").as_string();
-	memcpy(zetmod->AdcName, name.c_str(), sizeof(name));
-	memcpy(zetmod->AdcType, type.c_str(), sizeof(type));
-	memcpy(zetmod->AdcSerial, serial.c_str(), sizeof(serial));
+	strncpy(zetmod->AdcName, name.c_str(), sizeof(zetmod->AdcName) - 1);
+	zetmod->AdcName[sizeof(zetmod->AdcName) - 1] = '\0';
+	strncpy(zetmod->AdcType, type.c_str(), sizeof(zetmod->AdcType) - 1);
+	zetmod->AdcType[sizeof(zetmod->AdcType) - 1] = '\0';
+	strncpy(zetmod->AdcSerial, serial.c_str(), sizeof(zetmod->AdcSerial) - 1);
+	zetmod->AdcSerial[sizeof(zetmod->AdcSerial) - 1] = '\0';
 	// Пустой узел <Description>
 	std::string descLabel = deviceNode.child("Description").attribute("label").as_string();
-	std::cout << "  Description label = " << descLabel << std::endl;
-	swprintf_s(debugMessage, L"Description label = %S\n", descLabel.c_str());
-	OutputDebugString(debugMessage);
-	memcpy(zetmod->description, descLabel.c_str(),sizeof(descLabel));
+	strncpy(zetmod->description, descLabel.c_str(), sizeof(zetmod->description) - 1);
+	zetmod->description[sizeof(zetmod->description) - 1] = '\0';
 	// Узел <Ethernet>
 	pugi::xml_node eth = deviceNode.child("Ethernet");
 	if (eth != nullptr) {
 		std::string method = eth.attribute("method").as_string();
 		std::string addr = eth.attribute("addr").as_string();
 		std::string ftp = eth.attribute("ftp").as_string();
-		std::cout << "  Ethernet: method=" << method
-			<< ", addr=" << addr
-			<< ", ftp=" << ftp << std::endl;
-		memcpy(zetmod->ethMethod, method.c_str(), sizeof(method));
-		memcpy(zetmod->ethAddr, addr.c_str(), sizeof(addr));
-		memcpy(zetmod->ethFTP, ftp.c_str(), sizeof(ftp));
+		strncpy(zetmod->ethMethod, method.c_str(), sizeof(zetmod->ethMethod) - 1);
+		zetmod->ethMethod[sizeof(zetmod->ethMethod) - 1] = '\0';
+		strncpy(zetmod->ethAddr, addr.c_str(), sizeof(zetmod->ethAddr) - 1);
+		zetmod->ethAddr[sizeof(zetmod->ethAddr) - 1] = '\0';
+		strncpy(zetmod->ethFTP, ftp.c_str(), sizeof(zetmod->ethFTP) - 1);
+		zetmod->ethFTP[sizeof(zetmod->ethFTP) - 1] = '\0';
 	}
 	// Узел <DigitalResolChanADC> — список чисел
 	std::string listText = deviceNode.child("DigitalResolChanADC").child_value();
@@ -346,11 +338,14 @@ int getParam(ZetADC* zetmod, ZetData* zdata)
 	for (pugi::xml_node ch : nodeChannels.children("Channel")) {
 		int         id = ch.attribute("id").as_int();
 
-		memcpy(zetmod->idChannel[id], ch.attribute("id").as_string(), sizeof(ch.attribute("id").as_string()));
-		memcpy(zetmod->nameChannel[id], ch.attribute("name").as_string(), sizeof(ch.attribute("name").as_string()));
-		memcpy(zetmod->unitsChannel[id], ch.attribute("units").as_string(), sizeof(ch.attribute("units").as_string()));
-		memcpy(zetmod->unitsenseChannel[id], ch.attribute("unitsense").as_string(), sizeof(ch.attribute("unitsense").as_string()));
-
+		strncpy(zetmod->idChannel[id], ch.attribute("id").as_string(), sizeof(zetmod->idChannel[id] - 1));
+		zetmod->idChannel[id][sizeof(zetmod->idChannel[id]) - 1] = '\0';
+		strcpy(zetmod->nameChannel[id], ch.attribute("name").as_string());// , sizeof(zetmod->nameChannel[id] - 1));
+		zetmod->nameChannel[id][sizeof(zetmod->nameChannel[id]) - 1] = '\0';
+		strncpy(zetmod->unitsChannel[id], ch.attribute("units").as_string(), sizeof(zetmod->unitsChannel[id] - 1));
+		zetmod->unitsChannel[id][sizeof(zetmod->unitsChannel[id]) - 1] = '\0';
+		strncpy(zetmod->unitsenseChannel[id], ch.attribute("unitsense").as_string(), sizeof(zetmod->unitsenseChannel[id] - 1));
+		zetmod->unitsenseChannel[id][sizeof(zetmod->unitsenseChannel[id] - 1)] = '\0';
 		zetmod->sense[id] = ch.child("Sense").text().as_double();
 		zetmod->shift[id] = ch.child("Shift").text().as_double();
 		zetmod->reference[id] = ch.child("Reference").text().as_double();
@@ -540,7 +535,6 @@ int init(int numModule)
 		);
 	}
 
-
 	// Отправка данных (endpoint 0x01)
 	err = libusb_bulk_transfer(
 		zi[numModule].handle,
@@ -552,11 +546,11 @@ int init(int numModule)
 	);
 
 	if (err < 0) {
-		swprintf_s(debugMessage, L"Write error: %S\n", libusb_error_name(err));
+		swprintf(debugMessage, L"Write error: %S\n", libusb_error_name(err));
 		OutputDebugString(debugMessage);
 	}
 	else {
-		swprintf_s(debugMessage, L"Sent %d bytes\n", actual_length);
+		swprintf(debugMessage, L"Sent %d bytes\n", actual_length);
 		OutputDebugString(debugMessage);
 	}
 	Sleep(20);
@@ -572,8 +566,7 @@ int init(int numModule)
 			&actual_length,     // Указатель для количества прочитанных байт
 			TIMEOUT_MS          // Таймаут
 		);
-		//		Sleep(100);
-				// 4. Обработайте результат
+		// 4. Обработайте результат
 		if (result == LIBUSB_SUCCESS) {
 			if (actual_length > 0) {
 				if (pointer + actual_length >= (int)sizeof(zd[numModule].receive)) return -5;// Size of config.xml larger then driver buffer
@@ -583,17 +576,17 @@ int init(int numModule)
 		}
 		else
 		{
-			swprintf_s(debugMessage, L"Ошибка чтения: %S\n", libusb_error_name(result));
+			swprintf(debugMessage, L"Ошибка чтения: %S\n", libusb_error_name(result));
 			OutputDebugString(debugMessage);
 			// Обработка специфических ошибок
 			if (result == LIBUSB_ERROR_TIMEOUT)
 			{
-				swprintf_s(debugMessage, L"Таймаут! Устройство не ответило вовремя\n");
+				swprintf(debugMessage, L"Таймаут! Устройство не ответило вовремя\n");
 				OutputDebugString(debugMessage);
 			}
 			else if (result == LIBUSB_ERROR_PIPE)
 			{
-				swprintf_s(debugMessage, L"Неправильный endpoint\n");
+				swprintf(debugMessage, L"Неправильный endpoint\n");
 				OutputDebugString(debugMessage);
 			}
 			actual_length = -1;
@@ -608,45 +601,30 @@ int init(int numModule)
 			realSize = (unsigned int)zd[numModule].receive[ukaz] + (unsigned int)zd[numModule].receive[ukaz + 1] * 256;
 			textSize = (unsigned int)zd[numModule].receive[ukaz + 14] + (unsigned int)zd[numModule].receive[ukaz + 15] * 256;
 			if (textSize > realSize) textSize = 0;
-			swprintf_s(debugMessage, L"Прочитано realSize = %d, textSize = %d\n", realSize, textSize);
+			swprintf(debugMessage, L"Прочитано realSize = %d, textSize = %d\n", realSize, textSize);
 			OutputDebugString(debugMessage);
 			if (pointText + textSize >= (int)sizeof(zd[numModule].fullText)) return -6;	// Size of config.xml larger then driver buffer
 			memcpy(&zd[numModule].fullText[pointText], &zd[numModule].receive[ukaz + 16], textSize);
-			swprintf_s(debugMessage, L"byte head packet = %d, textsize = %d\n", realSize, textSize);
+			swprintf(debugMessage, L"byte head packet = %d, textsize = %d\n", realSize, textSize);
 			OutputDebugString(debugMessage);
-/*			TRACE(L"0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x\n",
-				zd[numModule].receive[ukaz + 0],
-				zd[numModule].receive[ukaz + 1],
-				zd[numModule].receive[ukaz + 2],
-				zd[numModule].receive[ukaz + 3],
-				zd[numModule].receive[ukaz + 4],
-				zd[numModule].receive[ukaz + 5],
-				zd[numModule].receive[ukaz + 6],
-				zd[numModule].receive[ukaz + 7],
-				zd[numModule].receive[ukaz + 8],
-				zd[numModule].receive[ukaz + 9],
-				zd[numModule].receive[ukaz + 10],
-				zd[numModule].receive[ukaz + 11],
-				zd[numModule].receive[ukaz + 12],
-				zd[numModule].receive[ukaz + 13],
-				zd[numModule].receive[ukaz + 14],
-				zd[numModule].receive[ukaz + 15]
-				);*/
 			ukaz += realSize;
 			pointText += textSize;
-//			zd[numModule].fulltext[pointText] = 0;
+			zd[numModule].fullText[pointText] = 0;
 			if (ukaz >= pointer) break;
 		}
 		zd[numModule].pointerText = pointText;
 	}
 
+	// Предположим, что fulltext — это UTF-8
+//	CStringA utf8str(reinterpret_cast<const char*>(zd[numModule].fullText)); // ANSI строка
+//	CStringW widestr = CStringW(CA2W(utf8str, CP_UTF8));       // UTF-8 → UTF-16
 
-// Предположим, что fulltext — это UTF-8
-	CStringA utf8str(reinterpret_cast<const char*>(zd[numModule].fullText)); // ANSI строка
-	CStringW widestr = CStringW(CA2W(utf8str, CP_UTF8));       // UTF-8 → UTF-16
+//	OutputDebugStringW(widestr);
+	OutputDebugStringA(zd[numModule].fullText);
 
-	OutputDebugStringW(widestr);
-//	TRACE(L"textSize = %d\n", pointText);
+	wchar_t mystr[100];
+	swprintf(mystr, _countof(mystr), L"size XML  = %d\n", zd[numModule].pointerText);
+	OutputDebugString(mystr);
 
 	getParam(&zm[numModule],&zd[numModule]);
     return 0;
@@ -655,7 +633,7 @@ int init(int numModule)
 void threadFunction(int numModule) {
 	Sleep(20);
 	int result = 0;
-	unsigned int TIMEOUT_MS = 100;// Таймаут в миллисекундах
+	unsigned int TIMEOUT_MS = 400;// Таймаут в миллисекундах
 	int actual_length = 0;
 	int pointer = 0;
 	wchar_t debugMessage[256];
@@ -664,42 +642,42 @@ void threadFunction(int numModule) {
 		result = libusb_bulk_transfer(
 			zi[numModule].handle,
 			ENDPOINT_ADC,        // Адрес endpoint для чтения
-			zd[numModule].receive,             // Буфер для данных
+			zd[numModule].receive,     // Буфер для данных
 			BUFFER_SIZE*16,        // Размер буфера
 			&actual_length,     // Указатель для количества прочитанных байт
 			TIMEOUT_MS          // Таймаут
 		);
 		if (result == LIBUSB_SUCCESS) {
 			if (actual_length > 0) {
-				swprintf_s(debugMessage, L"LIBUSB_SUCCESS = %d\n", actual_length);
-				OutputDebugString(debugMessage);
+//				swprintf(debugMessage, L"LIBUSB_SUCCESS = %d\n", actual_length);
+//				OutputDebugString(debugMessage);
 				packageStream(numModule, actual_length, &pointer);
 			}
 		}
 		else
 		{
-			swprintf_s(debugMessage, L"Ошибка чтения: %S\n", libusb_error_name(result));
+			swprintf(debugMessage, L"Ошибка чтения: %S\n", libusb_error_name(result));
 			OutputDebugString(debugMessage);
 			// Обработка специфических ошибок
 			if (result == LIBUSB_ERROR_TIMEOUT)
 			{
-				swprintf_s(debugMessage, L"Таймаут! Устройство не ответило вовремя\n");
+				swprintf(debugMessage, L"Таймаут! Устройство не ответило вовремя\n");
 				OutputDebugString(debugMessage);
 			}
 			else if (result == LIBUSB_ERROR_PIPE)
 			{
-				swprintf_s(debugMessage, L"Неправильный endpoint\n");
+				swprintf(debugMessage, L"Неправильный endpoint\n");
 				OutputDebugString(debugMessage);
 			}
 			actual_length = -1;
 		}
 	}
+	zd[numModule].running = 0;
 	return;
 }
 //--------------------------------------------------------------------------------------------
 int startADC(int numModule) {
 	unsigned char data[12] = { 0x0c, 0x00, 0xaa, 0xaa, 0x53, 0x43, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00 };
-	//stop	unsigned char data[12] = { 0x0c, 0x00, 047a, 0x00, 0x53, 0x43, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00 };
 	int actual_length;
 	unsigned int TIMEOUT_MS = 20;// Таймаут в миллисекундах
 	wchar_t debugMessage[256];
@@ -720,7 +698,7 @@ int startADC(int numModule) {
 		TIMEOUT_MS            // Таймаут в ms
 	);
 	if (err < 0) {
-		swprintf_s(debugMessage, L"libusb_bulk_transfer = %S\n", libusb_error_name(err));
+		swprintf(debugMessage, L"libusb_bulk_transfer = %S\n", libusb_error_name(err));
 		OutputDebugString(debugMessage);
 		return -2;
 	}
@@ -733,7 +711,7 @@ int startADC(int numModule) {
 		TIMEOUT_MS            // Таймаут в ms
 	);
 	if (err < 0) {
-		swprintf_s(debugMessage, L"libusb_bulk_transfer = %S\n", libusb_error_name(err));
+		swprintf(debugMessage, L"libusb_bulk_transfer = %S\n", libusb_error_name(err));
 		OutputDebugString(debugMessage);
 		return -3;
 	}
@@ -741,14 +719,14 @@ int startADC(int numModule) {
 	{
 		std::thread myThread(threadFunction, numModule); // Создание и запуск потока
 		if (myThread.joinable()) {
-			swprintf_s(debugMessage, L"joinable");
+			swprintf(debugMessage, L"joinable");
 			OutputDebugString(debugMessage);
 			myThread.detach(); // Ожидание отсоединения от потока
 		}
 	}
 	catch(const std::exception& e)
 	{
-		swprintf_s(debugMessage, L"Unknown exeption %S\n", e.what());
+		swprintf(debugMessage, L"Unknown exeption %S\n", e.what());
 		OutputDebugString(debugMessage);
 		return -5;
 	}
@@ -765,6 +743,16 @@ int stopADC(int numModule)
 	if (numModule < 0) return -8;
 	if (numModule >= sizeof(zd) / sizeof(zd[0])) return -9;
 	if (zd[numModule].running == 0) return -1;
+	zd[numModule].running = 2;
+	int increment = 0;
+	while (zd[numModule].running == 2) {
+		Sleep(20);
+		increment++;
+		if (increment > 50) {
+			zd[numModule].running = 0;
+			break;
+		}
+	}
 	// Отправка данных (endpoint 0x01)
 	int err = libusb_bulk_transfer(
 		zi[numModule].handle,
@@ -775,7 +763,7 @@ int stopADC(int numModule)
 		TIMEOUT_MS            // Таймаут в ms
 	);
 	if (err < 0) {
-		swprintf_s(debugMessage, L"libusb_bulk_transfer = %S\n", libusb_error_name(err));
+		swprintf(debugMessage, L"libusb_bulk_transfer = %S\n", libusb_error_name(err));
 		OutputDebugString(debugMessage);
 		return -2;
 	}
@@ -788,18 +776,16 @@ int stopADC(int numModule)
 		TIMEOUT_MS            // Таймаут в ms
 	);
 	if (err < 0) {
-		swprintf_s(debugMessage, L"libusb_bulk_transfer = %S\n", libusb_error_name(err));
+		swprintf(debugMessage, L"libusb_bulk_transfer = %S\n", libusb_error_name(err));
 		OutputDebugString(debugMessage);
 		return -3;
 	}
-	Sleep(100);
-	zd[numModule].running = 0;
+	Sleep(20);
 	libusb_close(zi[numModule].handle);
 	libusb_exit(nullptr);
 	return 0;
 }
 //-----------------------------------------------------------------------------------------------------
-//int packageStream(unsigned char* data, int actLength, float* dataBuff, int* pointer, ZetADC* zetmod)
 int packageStream(int numModule, int actLength, int* pointer)
 {
 	int err = 0;
@@ -811,8 +797,9 @@ int packageStream(int numModule, int actLength, int* pointer)
 	int indexTime = 0;
 	int timeMoment = 0;
 	int priznak = 0;
+	static int oldPointer = 0;
 	wchar_t debugMessage[256];
-
+	int delta;
 	for (int i = 0; i < actLength / 4; i++)        // поиск времени секунды
 	{
 		if (data32[i] == 0xaaaa0010) {       //token + full size
@@ -820,13 +807,18 @@ int packageStream(int numModule, int actLength, int* pointer)
 				if (data32[i + 1] == 0x00085453) {// root size +  ZSP_CODE_STREAM_TIME
 					timeSec = data64[i / 2 + 1];
 					indexTime = i;
+					delta = zd[numModule].pointADC - oldPointer;
+					if (delta < 0)delta = delta + ringSize;
+					swprintf(debugMessage, L"timesec = %d, indexTime = %d, delta = %d\n", timeSec, indexTime, delta);
+					OutputDebugString(debugMessage);
+					oldPointer = zd[numModule].pointADC;
 				}
 			}
 		}
 	}
 	if (indexTime != 0)
 	{
-		swprintf_s(debugMessage, L"sizeOst = %d, index = %d\n", zd[numModule].sizeOst, indexTime);
+		swprintf(debugMessage, L"sizeOst = %d, index = %d\n", zd[numModule].sizeOst, indexTime);
 		OutputDebugString(debugMessage);
 	}
 
@@ -863,8 +855,8 @@ int packageStream(int numModule, int actLength, int* pointer)
 	if (zd[numModule].sizeOst == 0) {      // пакеты не надо добирать
 		for (int i = sdvig / 4; i < actLength / 4; i++) {
 			if ((data32[i] & 0xffff0000) == 0xaaaa0000) {
-				swprintf_s(debugMessage, L"index before = %d\n", i * 4);
-				OutputDebugString(debugMessage);
+//				swprintf(debugMessage, L"index before = %d\n", i * 4);
+//				OutputDebugString(debugMessage);
 				if (i <= (actLength / 4 - 4))
 				{
 					if ((data32[i + 1] & 0xfffff0ff) == 0x00083049) {
@@ -888,8 +880,8 @@ int packageStream(int numModule, int actLength, int* pointer)
 							}
 							else
 							{
-								swprintf_s(debugMessage, L"index = %d\n", i * 4);
-								OutputDebugString(debugMessage);
+//								swprintf(debugMessage, L"index = %d\n", i * 4);
+//								OutputDebugString(debugMessage);
 								if (priznak == 2) calcChan16(&data8[i * 4], sizePacket, numModule);         //
 								if (priznak == 3) calcChan24(&data8[i * 4], sizePacket, numModule);         //расчет пакета по обычному
 								
@@ -912,15 +904,15 @@ int calcChan16(unsigned char* packet, int sizePacket, int numModule) {
 	int cycle = 0;
 	wchar_t debugMessage[256];
 
-	swprintf_s(debugMessage, L"calcChan sizePacket = %d, numberOfActive = %d\n", sizePacket, zm[numModule].numberOfActiveC);
-	OutputDebugString(debugMessage);
+//	swprintf(debugMessage, L"calcChan sizePacket = %d, numberOfActive = %d\n", sizePacket, zm[numModule].numberOfActiveC);
+//	OutputDebugString(debugMessage);
 	for (int i = 0x10; i < sizePacket; i = i + zm[numModule].numberOfActiveC * 2) {
 		cycle = 0;
 		for (int k = 0; k < zm[numModule].numberOfChannels; k++)
 		{
 			if (zm[numModule].isChannel[k] != 0)
 			{
-				zd[numModule].dataADC[index] = parsePack16(&packet[i + cycle * 2], k, &zm[numModule]);
+				zd[numModule].dataADC[index] = parcePack16(&packet[i + cycle * 2], k, &zm[numModule]);
 				index++;
 				cycle++;
 			}
@@ -931,9 +923,9 @@ int calcChan16(unsigned char* packet, int sizePacket, int numModule) {
 			zd[numModule].oborot++;
 		}
 	}
-	swprintf_s(debugMessage, L"calcChan size = %d, val =  %7.2f, %7.2f, %7.2f, %7.2f\n", index - zd[numModule].pointADC, zd[numModule].dataADC[zd[numModule].pointADC],
-		zd[numModule].dataADC[zd[numModule].pointADC + 1], zd[numModule].dataADC[zd[numModule].pointADC + 8], zd[numModule].dataADC[zd[numModule].pointADC + 9]);
-	OutputDebugString(debugMessage);
+//	swprintf(debugMessage, L"calcChan size = %d, val =  %7.2f, %7.2f, %7.2f, %7.2f\n", index - zd[numModule].pointADC, zd[numModule].dataADC[zd[numModule].pointADC],
+//		zd[numModule].dataADC[zd[numModule].pointADC + 1], zd[numModule].dataADC[zd[numModule].pointADC + 8], zd[numModule].dataADC[zd[numModule].pointADC + 9]);
+//	OutputDebugString(debugMessage);
 	zd[numModule].pointADC = index;
 
 	return error;
@@ -944,15 +936,15 @@ int calcChan24(unsigned char* packet, int sizePacket, int numModule) {
 	int cycle = 0;
 	wchar_t debugMessage[256];
 
-	swprintf_s(debugMessage, L"calcChan sizePacket = %d, numberOfActive = %d\n", sizePacket, zm[numModule].numberOfActiveC);
-	OutputDebugString(debugMessage);
+//	swprintf(debugMessage, L"calcChan sizePacket = %d, numberOfActive = %d\n", sizePacket, zm[numModule].numberOfActiveC);
+//	OutputDebugString(debugMessage);
 	for (int i = 0x10; i < sizePacket; i = i + zm[numModule].numberOfActiveC * 3) {
 		cycle = 0;
 		for (int k = 0; k < zm[numModule].numberOfChannels; k++)
 		{
 			if (zm[numModule].isChannel[k] != 0)
 			{
-				zd[numModule].dataADC[index] = parsePack24(&packet[i + cycle * 3], k, &zm[numModule]);
+				zd[numModule].dataADC[index] = parcePack24(&packet[i + cycle * 3], k, &zm[numModule]);
 				index++;
 				cycle++;
 			}
@@ -963,20 +955,20 @@ int calcChan24(unsigned char* packet, int sizePacket, int numModule) {
 			zd[numModule].oborot++;
 		}
 	}
-	swprintf_s(debugMessage, L"calcChan size = %d, val = %7.2f, %7.2f, %7.2f, %7.2f\n", index - zd[numModule].pointADC, zd[numModule].dataADC[zd[numModule].pointADC],
-		zd[numModule].dataADC[zd[numModule].pointADC + 1], zd[numModule].dataADC[zd[numModule].pointADC + 2], zd[numModule].dataADC[zd[numModule].pointADC + 3]);
-	OutputDebugString(debugMessage);
+//	swprintf(debugMessage, L"calcChan size = %d, val = %7.2f, %7.2f, %7.2f, %7.2f\n", index - zd[numModule].pointADC, zd[numModule].dataADC[zd[numModule].pointADC],
+//		zd[numModule].dataADC[zd[numModule].pointADC + 1], zd[numModule].dataADC[zd[numModule].pointADC + 2], zd[numModule].dataADC[zd[numModule].pointADC + 3]);
+//	OutputDebugString(debugMessage);
 	zd[numModule].pointADC = index;
 	return 0;
 }
 //--------------------------------------------------------------------------------------------------
-float parsePack16(unsigned char* pack, int index, ZetADC* zetmod) {
+float parcePack16(unsigned char* pack, int index, ZetADC* zetmod) {
 	float res = static_cast<float>((uint8_t)pack[0] + (((char)pack[1]) << 8));
 	res = (float)(res * zetmod->koeffChannel[index] + zetmod->shiftChannel[index]);
 	return res;
 }
 //--------------------------------------------------------------------------------------------------
-float parsePack24(unsigned char* pack, int index, ZetADC* zetmod) {
+float parcePack24(unsigned char* pack, int index, ZetADC* zetmod) {
 	float res = static_cast<float>(((uint8_t)pack[0] << 8) + ((uint8_t)pack[1] << 16) + (((char)pack[2]) << 24));
 	res = (float)(res * zetmod->koeffChannel[index] + zetmod->shiftChannel[index]);
 	return res;
@@ -1076,41 +1068,41 @@ char* getString(int numModule, int channel, int param) //NAMEMOD = 300, TYPEMOD,
 	err = checkChannel(numModule, channel);
 	if (err < 0)
 	{
-		sprintf_s(stroka, sizeof(stroka), "error = %d", err);
+		sprintf(stroka, "error = %d", err);
 		return stroka;
 	}
 	switch (param)
 	{
 		case zet::NAMEMOD:
-			sprintf_s(stroka, sizeof(stroka), zm[numModule].AdcName);
+			sprintf(stroka, zm[numModule].AdcName);
 			break;
 
 		case zet::TYPEMOD:
-			sprintf_s(stroka, sizeof(stroka), zm[numModule].AdcType);
+			sprintf(stroka, zm[numModule].AdcType);
 			break;
 
 		case zet::SERIALMOD:
-			sprintf_s(stroka, sizeof(stroka), zm[numModule].AdcSerial);
+			sprintf(stroka, zm[numModule].AdcSerial);
 			break;
 
 		case zet::IDCHANNEL:
-			sprintf_s(stroka, sizeof(stroka), zm[numModule].idChannel[channel]);
+			sprintf(stroka, zm[numModule].idChannel[channel]);
 			break;
 
 		case zet::NAMECHANNEL:
-			sprintf_s(stroka, sizeof(stroka), zm[numModule].nameChannel[channel]);
+			sprintf(stroka, zm[numModule].nameChannel[channel]);
 			break;
 
 		case zet::UNITS:
-			sprintf_s(stroka, sizeof(stroka), zm[numModule].unitsChannel[channel]);
+			sprintf(stroka, zm[numModule].unitsChannel[channel]);
 			break;
 
 		case zet::COMMENT:
-			sprintf_s(stroka, sizeof(stroka), zm[numModule].commentChannel[channel]);
+			sprintf(stroka, zm[numModule].commentChannel[channel]);
 			break;
 
 		case zet::UNITSENSE:
-			sprintf_s(stroka, sizeof(stroka), zm[numModule].unitsenseChannel[channel]);
+			sprintf(stroka, zm[numModule].unitsenseChannel[channel]);
 			break;
 	}
 	return stroka;
@@ -1211,50 +1203,78 @@ int putString(int numModule, int channel, int param, char*val) //NAMEMOD = 300, 
 	err = checkChannel(numModule, channel);
 	if (err < 0)
 	{
-		sprintf_s(stroka, sizeof(stroka), "error = %d", err);
+		sprintf(stroka, "error = %d", err);
 		return err;
 	}
 	switch (param)
 	{
 	case zet::NAMEMOD:
-		if (strlen(zm[numModule].AdcName) >= len) {
-			memcpy(zm[numModule].AdcName, val, len);
+		if (sizeof(zm[numModule].AdcName) > len) {
+			strncpy(zm[numModule].AdcName, val, sizeof(zm[numModule].AdcName) - 1);
+			zm[numModule].AdcName[sizeof(zm[numModule].AdcName) - 1] = '\0';
+		}
+		else {
+			err = -10;
 		}
 		break;
 
 	case zet::TYPEMOD:
-		if (strlen(zm[numModule].AdcType) >= len) {
-			memcpy(zm[numModule].AdcType, val, len);
+		if (sizeof(zm[numModule].AdcType) > len) {
+			strncpy(zm[numModule].AdcType, val, sizeof(zm[numModule].AdcType) - 1);
+			zm[numModule].AdcType[sizeof(zm[numModule].AdcType) - 1] = '\0';
+		}
+		else {
+			err = -10;
 		}
 		break;
 
 	case zet::SERIALMOD:
-		if (strlen(zm[numModule].AdcSerial) >= len) {
-			memcpy(zm[numModule].AdcSerial, val, len);
+		if (sizeof(zm[numModule].AdcSerial) > len) {
+			strncpy(zm[numModule].AdcSerial, val, sizeof(zm[numModule].AdcSerial) - 1);
+			zm[numModule].AdcSerial[sizeof(zm[numModule].AdcSerial) - 1] = '\0';
+		}
+		else {
+			err = -10;
 		}
 		break;
 
 	case zet::NAMECHANNEL:
-		if (strlen(zm[numModule].nameChannel[channel]) >= len) {
-			memcpy(zm[numModule].nameChannel[channel], val, len);
+		if (sizeof(zm[numModule].nameChannel[channel]) > len) {
+			strncpy(zm[numModule].nameChannel[channel], val, sizeof(zm[numModule].nameChannel[channel]) - 1);
+			zm[numModule].nameChannel[channel][sizeof(zm[numModule].nameChannel[channel]) - 1] = '\0';
+		}
+		else {
+			err = -10;
 		}
 		break;
 
 	case zet::UNITS:
-		if (strlen(zm[numModule].unitsChannel[channel]) >= len) {
-			memcpy(zm[numModule].unitsChannel[channel], val, len);
+		if (sizeof(zm[numModule].unitsChannel[channel]) > len) {
+			strncpy(zm[numModule].unitsChannel[channel], val, sizeof(zm[numModule].unitsChannel[channel]) - 1);
+			zm[numModule].unitsChannel[channel][sizeof(zm[numModule].unitsChannel[channel]) - 1];
+		}
+		else {
+			err = -10;
 		}
 		break;
 
 	case zet::COMMENT:
-		if (strlen(zm[numModule].commentChannel[channel]) >= len) {
-			memcpy(zm[numModule].commentChannel[channel], val, len);
+		if (sizeof(zm[numModule].commentChannel[channel]) > len) {
+			strncpy(zm[numModule].commentChannel[channel], val, sizeof(zm[numModule].commentChannel[channel]) - 1);
+			zm[numModule].commentChannel[channel][sizeof(zm[numModule].commentChannel[channel]) - 1] = '\0';
+		}
+		else {
+			err = -10;
 		}
 		break;
 
 	case zet::UNITSENSE:
-		if (strlen(zm[numModule].unitsenseChannel[channel]) >= len) {
-			memcpy(zm[numModule].unitsenseChannel[channel], val, len);
+		if (sizeof(zm[numModule].unitsenseChannel[channel]) > len) {
+			strncpy(zm[numModule].unitsenseChannel[channel], val, sizeof(zm[numModule].unitsenseChannel[channel]) - 1);
+			zm[numModule].unitsenseChannel[channel][sizeof(zm[numModule].unitsenseChannel[channel]) - 1] = '\0';
+		}
+		else {
+			err = -10;
 		}
 		break;
 	}
@@ -1267,7 +1287,6 @@ int putXML(int numModule)
 	int pointer = 0;
 	int len = 0;
 	unsigned int TIMEOUT_MS = 2000;// Таймаут в миллисекундах
-//	wchar_t debugMessage[256];
 
 	if (numModule < 0) return -8;
 	if (numModule >= sizeof(zd) / sizeof(zd[0])) return -9;
@@ -1278,8 +1297,8 @@ int putXML(int numModule)
 		OutputDebugStringW(L"PutParam error\n");
 		return err;
 	}
-	static unsigned char copyReceive[100000] = { 0 };
-	memcpy(copyReceive, zd[numModule].receive, zd[numModule].pointer);
+//	static unsigned char copyReceive[100000] = { 0 };
+//	memcpy(copyReceive, zd[numModule].receive, zd[numModule].pointer);
 			// Сохраняем в буфер
 	std::ostringstream buffer;
 	zd[numModule].doc.save(buffer,
@@ -1289,18 +1308,26 @@ int putXML(int numModule)
 	);
 	// Получаем строку с готовым XML
 	std::string xml_content = buffer.str();
-	if (xml_content.size() <= 0) return -10;
+	if (xml_content.size() <= 0) {
+		wchar_t mystr[100];
+		swprintf(mystr, _countof(mystr), L"size XML  = %d\n", xml_content.size());
+		OutputDebugString(mystr);
+		return -10;
+	}
 	len = (int)xml_content.size();
-	OutputDebugStringA(xml_content.c_str());
-	memcpy(zd[numModule].copyText, xml_content.c_str(), xml_content.size()+1);
-/*	for (int i = 0; i < xml_content.size(); i++) {
-		if (zd[numModule].fullText[i] != zd[numModule].copyText[i]) {
-			swprintf_s(debugMessage,sizeof(debugMessage)/2,L"i = %d, fullText[i] = %d    copyText[i] = %d\n",i, zd[numModule].fullText[i],zd[numModule].copyText[i]);
-			OutputDebugString(debugMessage);
-		}
-	}*/
+//	OutputDebugStringA(xml_content.c_str());
+	if (sizeof(zd[numModule].copyText) <= len) return -11;
+	memcpy(zd[numModule].copyText, xml_content.c_str(), len);
+	zd[numModule].copyText[len] = '\0';
+	OutputDebugStringA(zd[numModule].copyText);
 	// Можно вывести или отправить по сети
 	std::cout << xml_content << std::endl;
+	wchar_t mystr[100];
+	swprintf(mystr, _countof(mystr), L"size XML  = %d\n", xml_content.size());
+	OutputDebugString(mystr);
+
+	swprintf(mystr, _countof(mystr), L"size XML pointerText  = %d\n", zd[numModule].pointerText);
+	OutputDebugString(mystr);
 
 	unsigned char data[28] = { 0x1c, 0x00, 0x50, 0x00, 0x46, 0x4f, 0x08, 0x00, 0x08, 0x00, 0x09, 0x00, 0x53, 0x41, 0x56, 0x45, 0x63, 0x6f, 0x6e, 0x66, 0x2e, 0x78, 0x6d, 0x6c, 0x00, 0x00, 0x00, 0x00 };
 
@@ -1318,9 +1345,8 @@ int putXML(int numModule)
 	}
 	catch (const std::exception& e)
 	{
-		wchar_t mystr[100];
 
-		swprintf_s(mystr, _countof(mystr), L"Unknown exeption %S\n", e.what());
+		swprintf(mystr, _countof(mystr), L"Unknown exeption %S\n", e.what());
 		OutputDebugString(mystr);
 		return -5;
 	}
@@ -1336,8 +1362,6 @@ int putXML(int numModule)
 	//									size+16	even										number							size
 	UINT16* xml16;						//0-size+16, 4-full size of packets, 7- size
 	unsigned char dummyPacketI[16] = { 0x10, 0x00, 0x50, 0x00, 0x46, 0x44, 0x08, 0x00, 0x17, 0x1b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
-	//the whole size little then great
-	unsigned char dummyPacketII[16] = { 0x10, 0x00, 0x50, 0x00, 0x46, 0x52, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 	int sizePack = 256;
 	xml16 = (UINT16*)xmlpacket;
 	int index = 0;
@@ -1349,31 +1373,12 @@ int putXML(int numModule)
 		if (sz < sizePack)
 		{
 			xml16[7] = sz;
-//			xml16[4] = len;
-			if ((sz & 0x1) != 0) sz++;
+			while ((sz & 0x3) != 0) sz++;	// пакеты должны быть кратны 4
 			sizePack = sz;
 			xml16[0] = sz + 16;
 		}
+		if (sizeof(zd[numModule].receive) <= index + 16 + sizePack) return -12;
 		memcpy(&zd[numModule].receive[index], xmlpacket, 16);
-		int ukaz = index;
-/*		TRACE(L"0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x\n",
-			zd[numModule].receive[ukaz + 0],
-			zd[numModule].receive[ukaz + 1],
-			zd[numModule].receive[ukaz + 2],
-			zd[numModule].receive[ukaz + 3],
-			zd[numModule].receive[ukaz + 4],
-			zd[numModule].receive[ukaz + 5],
-			zd[numModule].receive[ukaz + 6],
-			zd[numModule].receive[ukaz + 7],
-			zd[numModule].receive[ukaz + 8],
-			zd[numModule].receive[ukaz + 9],
-			zd[numModule].receive[ukaz + 10],
-			zd[numModule].receive[ukaz + 11],
-			zd[numModule].receive[ukaz + 12],
-			zd[numModule].receive[ukaz + 13],
-			zd[numModule].receive[ukaz + 14],
-			zd[numModule].receive[ukaz + 15]
-		);*/
 		index = index + 16;
 		memcpy(&zd[numModule].receive[index], &zd[numModule].copyText[i], sizePack);
 		index = index + sizePack;
@@ -1381,47 +1386,6 @@ int putXML(int numModule)
 	xml16 = (UINT16*)dummyPacketI;
 	xml16[4] = len;
 	memcpy(&zd[numModule].receive[index], dummyPacketI, 16);
-	int ukaz = index;
-/*	TRACE(L"0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x\n",
-		zd[numModule].receive[ukaz + 0],
-		zd[numModule].receive[ukaz + 1],
-		zd[numModule].receive[ukaz + 2],
-		zd[numModule].receive[ukaz + 3],
-		zd[numModule].receive[ukaz + 4],
-		zd[numModule].receive[ukaz + 5],
-		zd[numModule].receive[ukaz + 6],
-		zd[numModule].receive[ukaz + 7],
-		zd[numModule].receive[ukaz + 8],
-		zd[numModule].receive[ukaz + 9],
-		zd[numModule].receive[ukaz + 10],
-		zd[numModule].receive[ukaz + 11],
-		zd[numModule].receive[ukaz + 12],
-		zd[numModule].receive[ukaz + 13],
-		zd[numModule].receive[ukaz + 14],
-		zd[numModule].receive[ukaz + 15]
-	);*/
-	index = index + 16;
-
-	memcpy(&zd[numModule].receive[index], dummyPacketII, 16);
-	ukaz = index;
-/*	TRACE(L"0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x, 0x%02x\n",
-		zd[numModule].receive[ukaz + 0],
-		zd[numModule].receive[ukaz + 1],
-		zd[numModule].receive[ukaz + 2],
-		zd[numModule].receive[ukaz + 3],
-		zd[numModule].receive[ukaz + 4],
-		zd[numModule].receive[ukaz + 5],
-		zd[numModule].receive[ukaz + 6],
-		zd[numModule].receive[ukaz + 7],
-		zd[numModule].receive[ukaz + 8],
-		zd[numModule].receive[ukaz + 9],
-		zd[numModule].receive[ukaz + 10],
-		zd[numModule].receive[ukaz + 11],
-		zd[numModule].receive[ukaz + 12],
-		zd[numModule].receive[ukaz + 13],
-		zd[numModule].receive[ukaz + 14],
-		zd[numModule].receive[ukaz + 15]
-	);*/
 	index = index + 16;
 	zd[numModule].receive[index] = 0;
 	zd[numModule].pointer = index;
@@ -1430,39 +1394,36 @@ int putXML(int numModule)
 	int textSize = 0;
 	int result = 0;
 
-/*	for (int i = 0; i < zd[numModule].pointer; i++)
+	for (int i = 0; i < zd[numModule].pointer; i = i + 256)
 	{
-		if (zd[numModule].receive[i] != copyReceive[i])
-		{
-			swprintf_s(debugMessage, L"i = %d, %d != %d-copy\n", i, zd[numModule].receive[i], copyReceive[i]);
-			OutputDebugString(debugMessage);
-		}
-	}*/
-
-
-	result = libusb_bulk_transfer(
+		int sizebuf = 256;
+		if (i + 256 > zd[numModule].pointer) sizebuf = zd[numModule].pointer - i;
+		result = libusb_bulk_transfer(
 			zi[numModule].handle,
 			ENDPOINT_OUT,        // Адрес endpoint для чтения
-			zd[numModule].receive,             // Буфер для передачи
-			zd[numModule].pointer,        // Размер буфера
+			&zd[numModule].receive[i],             // Буфер для передачи
+			sizebuf,        // Размер буфера
 			&actual_length,     // Указатель для количества записанных байт
 			TIMEOUT_MS          // Таймаут
-	);
+		); 
+		if (result != LIBUSB_SUCCESS) break;
+	}
 				// 4. Обработайте результат
 	if (result == LIBUSB_SUCCESS) {
-		OutputDebugString(L"Write ok\n");
+		OutputDebugString(L"Send XML ok\n");
 	}
 	else
 	{
-		//			TRACE("Ошибка чтения: %s\n", libusb_error_name(result));
-					// Обработка специфических ошибок
+		swprintf(mystr, _countof(mystr), L"Ошибка чтения: %S\n", libusb_error_name(result));
+		OutputDebugString(mystr);
+		// Обработка специфических ошибок
 		if (result == LIBUSB_ERROR_TIMEOUT)
 		{
-			//				TRACE("Таймаут! Устройство не ответило вовремя\n");
+			OutputDebugString(L"Таймаут! Устройство не ответило вовремя\n");
 		}
 		else if (result == LIBUSB_ERROR_PIPE)
 		{
-			//				TRACE("Неправильный endpoint\n");
+			OutputDebugString(L"Неправильный endpoint\n");
 		}
 		actual_length = -1;
 	}
@@ -1476,7 +1437,6 @@ int putXML(int numModule)
 			&actual_length,
 			200            // Таймаут в ms
 		);
-//		int sjd = LIBUSB_ERROR_TIMEOUT;
 		int flag = 0;
 		if ((err == 0) && (actual_length != 0))
 		{
@@ -1484,7 +1444,7 @@ int putXML(int numModule)
 				if (data[4] == 0x46)
 				{
 					wchar_t mystr[100];
-					swprintf_s(mystr, _countof(mystr), L"WRITE XML error = %d\n", data[12]);
+					swprintf(mystr, _countof(mystr), L"WRITE XML internal error = %d\n", data[12]);
 					OutputDebugString(mystr);
 					flag = 1;
 				}
@@ -1492,15 +1452,14 @@ int putXML(int numModule)
 		if (flag == 0)
 		{
 			wchar_t mystr[100];
-			swprintf_s(mystr, _countof(mystr), L"WRITE XML error = %d\n", err);
+			swprintf(mystr, _countof(mystr), L"WRITE XML libusb error = %S\n", libusb_error_name(err));
 			OutputDebugString(mystr);
 		}
 	}
 	catch (const std::exception& e)
 	{
-		wchar_t mystr[100];
 
-		swprintf_s(mystr, _countof(mystr), L"Unknown exeption %S\n", e.what());
+		swprintf(mystr, _countof(mystr), L"Unknown exeption %S\n", e.what());
 		OutputDebugString(mystr);
 		return -5;
 	}
@@ -1559,12 +1518,12 @@ int putParam(ZetADC* zetmod, ZetData* zdata)
 	wchar_t debugMessage[256];
 
 	// Загружаем XML в RapidXML
-//	static xml_document<> doc;
-	memcpy(zdata->copyText, zdata->fullText, sizeof(zdata->fullText));
+	strncpy(zdata->copyText, zdata->fullText, sizeof(zdata->copyText) - 1);
+	zdata->copyText[sizeof(zdata->copyText) - 1] = '\0';
 	pugi::xml_parse_result result = zdata->doc.load_buffer(zdata->copyText, sizeof(zdata->copyText));// , pugi::parse_default | pugi::parse_trim_pcdata));
 	if (!result) {
 		std::cerr << "Ошибка парсинга XML: " << result.description() << std::endl;
-		swprintf_s(debugMessage, L"Ошибка парсинга XML = %S\n", result.description());
+		swprintf(debugMessage, L"Ошибка парсинга XML = %S\n", result.description());
 		OutputDebugString(debugMessage);
 		return -1;
 	}
@@ -1572,7 +1531,7 @@ int putParam(ZetADC* zetmod, ZetData* zdata)
 	if (config == 0) return -2;
 	std::string version = config.attribute("version").as_string();
 	std::cout << "Config version = " << version << std::endl;
-	swprintf_s(debugMessage, L"Config version =  %S\n", version.c_str());
+	swprintf(debugMessage, L"Config version =  %S\n", version.c_str());
 	OutputDebugString(debugMessage);
 	pugi::xml_node deviceNode = config.child("Device");
 
