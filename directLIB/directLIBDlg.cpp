@@ -230,6 +230,7 @@ void CdirectLIBDlg::OnBnClickedButton2()
 void CdirectLIBDlg::OnBnClickedButton3()
 {
 	int err = 0;
+	err = putFloat(0, 0, FREQUENCY, 12500);
 	err = putXML(0);
 }
 
